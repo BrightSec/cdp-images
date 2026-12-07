@@ -24,53 +24,60 @@ jobs:
         id: current
         run: |
           set -euo pipefail
-          VERSION=$(grep -oP 'chromium-headless-shell=\K[^\s\\]+' chromium/Dockerfile)
+          VERSION=$(grep -oP '^ARG CHROME_VERSION=\K\S+' chromium/Dockerfile)
           if [ -z "$VERSION" ]; then
             echo "::error::Failed to parse pinned version from Dockerfile"
             exit 1
           fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Current pinned version: $VERSION"
 
-      - name: Get latest available version
+      - name: Resolve latest Stable version
         id: latest
         run: |
           set -euo pipefail
-          MAIN_VER=$(curl -fsSL "https://deb.debian.org/debian/dists/bookworm/main/binary-amd64/Packages.xz" \
-            | xz -d | awk '/^Package: chromium-headless-shell$/,/^$/' | grep "^Version:" | cut -d' ' -f2)
-          SEC_VER=$(curl -fsSL "https://security.debian.org/debian-security/dists/bookworm-security/main/binary-amd64/Packages.xz" \
-            | xz -d | awk '/^Package: chromium-headless-shell$/,/^$/' | grep "^Version:" | cut -d' ' -f2)
-          VERSION=$(printf '%s\n' "$MAIN_VER" "$SEC_VER" | sort -V | tail -1)
-          if [ -z "$VERSION" ]; then
-            echo "::error::Failed to fetch chromium version from Debian repos"
-            exit 1
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Latest available version: $VERSION (main=$MAIN_VER, security=$SEC_VER)"
+          ./scripts/resolve-chrome.sh | tee -a "$GITHUB_OUTPUT"
 
       - name: Compare versions
         id: compare
+        env:
+          CURRENT: ${{ steps.current.outputs.version }}
+          LATEST: ${{ steps.latest.outputs.version }}
         run: |
-          if [ "${{ steps.current.outputs.version }}" = "${{ steps.latest.outputs.version }}" ]; then
+          if [ "$CURRENT" = "$LATEST" ]; then
             echo "Version unchanged, nothing to do"
-            echo "changed=false" >> $GITHUB_OUTPUT
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif [ "$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -1)" = "$LATEST" ]; then
+            echo "Version changed: $CURRENT -> $LATEST"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Version changed: ${{ steps.current.outputs.version }} -> ${{ steps.latest.outputs.version }}"
-            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "::warning::Stable ($LATEST) is older than the pinned version ($CURRENT), nothing to do"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Update Dockerfile
         if: steps.compare.outputs.changed == 'true'
+        env:
+          VERSION: ${{ steps.latest.outputs.version }}
+          SHA_AMD64: ${{ steps.latest.outputs.sha256_amd64 }}
+          SHA_ARM64: ${{ steps.latest.outputs.sha256_arm64 }}
         run: |
-          sed -i "s|chromium-headless-shell=${{ steps.current.outputs.version }}|chromium-headless-shell=${{ steps.latest.outputs.version }}|" chromium/Dockerfile
+          sed -i \
+            -e "s|^ARG CHROME_VERSION=.*|ARG CHROME_VERSION=${VERSION}|" \
+            -e "s|^ARG CHROME_SHA256_AMD64=.*|ARG CHROME_SHA256_AMD64=${SHA_AMD64}|" \
+            -e "s|^ARG CHROME_SHA256_ARM64=.*|ARG CHROME_SHA256_ARM64=${SHA_ARM64}|" \
+            chromium/Dockerfile
           echo "Updated Dockerfile:"
-          grep "chromium-headless-shell" chromium/Dockerfile
+          grep -E "^ARG CHROME_" chromium/Dockerfile
 
       - name: Create Pull Request
         if: steps.compare.outputs.changed == 'true'
+        env:
+          CURRENT: ${{ steps.current.outputs.version }}
+          LATEST: ${{ steps.latest.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          SAFE_VERSION=$(echo "${{ steps.latest.outputs.version }}" | sed 's/[~]/-/g')
-          BRANCH="chore/bump-chromium-${SAFE_VERSION}"
+          BRANCH="chore/bump-chrome-${LATEST}"
 
           # Skip if PR already exists for this version
           EXISTING=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
@@ -83,16 +90,14 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add chromium/Dockerfile
-          git commit -m "chore: bump chromium-headless-shell to ${{ steps.latest.outputs.version }}"
+          git commit -m "chore: bump chrome-headless-shell to ${LATEST}"
           git push origin "$BRANCH"
           gh pr create \
-            --title "chore: bump chromium-headless-shell to ${{ steps.latest.outputs.version }}" \
-            --body "Automated version bump by scheduled workflow.
+            --title "chore: bump chrome-headless-shell to ${LATEST}" \
+            --body "Automated version bump by scheduled workflow (Chrome for Testing, Stable channel).
 
-          **${{ steps.current.outputs.version }}** -> **${{ steps.latest.outputs.version }}**
+          **${CURRENT}** -> **${LATEST}**
 
           Merge this PR to trigger a new image build." \
             --base master \
             --head "$BRANCH"
-        env:
-          GH_TOKEN: ${{ github.token }}

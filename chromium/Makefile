@@ -5,7 +5,7 @@ IMAGE_NAME:=brightsec/nextools-chrome
 ECR_IMAGE:=454884832027.dkr.ecr.us-east-1.amazonaws.com/nextools-chrome
 
 get-version:
-	@sed -n 's/.*chromium-headless-shell=\([^ ]*\).*/\1/p' $(CURRENT_DIR)/Dockerfile
+	@sed -n 's/^ARG CHROME_VERSION=\(.*\)/\1/p' $(CURRENT_DIR)/Dockerfile
 
 build:
 	@docker build --tag $(IMAGE_NAME) --tag $(ECR_IMAGE) $(CURRENT_DIR)
