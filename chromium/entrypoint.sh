@@ -7,12 +7,12 @@ fi
 RD_PORT="${RD_PORT:=9222}"
 INTERNAL_PORT=$((RD_PORT + 1))
 
-# chromium-headless-shell only binds to 127.0.0.1 regardless of
+# chrome-headless-shell only binds to 127.0.0.1 regardless of
 # --remote-debugging-address. Socat exposes CDP on all interfaces
 # for bridge network, k8s pod-to-pod, and docker-compose services.
 socat tcp-listen:$RD_PORT,bind=0.0.0.0,reuseaddr,fork tcp:127.0.0.1:$INTERNAL_PORT &
 
-(ulimit -n 65000 || true) && (ulimit -p 65000 || true) && exec /usr/bin/chromium-headless-shell \
+(ulimit -n 65000 || true) && (ulimit -p 65000 || true) && exec /opt/chrome-headless-shell/chrome-headless-shell \
   --enable-automation \
   --silent-debugger-extension-api \
   --allow-pre-commit-input \
