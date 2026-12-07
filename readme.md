@@ -1,12 +1,12 @@
 # CDP Images
 
-Docker image for headless Chromium, published to [Docker Hub](https://hub.docker.com/r/brightsec/nextools-chrome) and AWS ECR.
+Docker image for headless Chrome, published to [Docker Hub](https://hub.docker.com/r/brightsec/nextools-chrome) and AWS ECR.
 
 ## Image
 
-`brightsec/nextools-chrome` - Multi-arch (amd64 + arm64) headless Chromium for CDP automation.
+`brightsec/nextools-chrome` - Multi-arch (amd64 + arm64) headless Chrome (`chrome-headless-shell`) for CDP automation.
 
-- Base: `debian:bookworm-slim`
+- Base: `debian:bookworm-slim` (system libraries only, the browser does not come from Debian)
 - Browser: `chrome-headless-shell` from [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/), pinned by exact version and verified by sha256 (`CHROME_VERSION`, `CHROME_SHA256_*` in `chromium/Dockerfile`)
 - Mode: always headless (headless shell binary, no `--headless` flag)
 - Port: 9222 (CDP)
