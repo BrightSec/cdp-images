@@ -41,6 +41,20 @@ jobs:
           context: ./chromium
           platforms: ${{ matrix.platform }}
           push: false
+          load: true
+          tags: nextools-chrome:validate
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The browser must keep WebGL (SwiftShader) after a bump, see chromium/entrypoint.sh
+      - name: Check WebGL
+        run: |
+          docker run -d --name chrome -p 9222:9222 nextools-chrome:validate
+          node scripts/check-webgl.mjs http://127.0.0.1:9222 || { docker logs chrome | tail -50; exit 1; }
+          docker rm -f chrome
 
   # Push to registries on master only
   build:
